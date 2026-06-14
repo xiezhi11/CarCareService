@@ -108,6 +108,11 @@ public class AvailabilityController {
      *     "isAvailable": true
      *   }
      * ]
+     *
+     * Validation errors: 400 Bad Request (the existing schedule is left unchanged)
+     * when a slot's startTime is not before its endTime, or when two slots on the
+     * same day are exact duplicates or overlap. The error body carries a clear
+     * "message" describing the offending day/time.
      */
     @PreAuthorize("hasRole('PROVIDER')")
     @PutMapping("/availability")

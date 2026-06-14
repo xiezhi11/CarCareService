@@ -1,5 +1,6 @@
 package org.os.carcareservice.dto;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 import java.time.DayOfWeek;
@@ -23,4 +24,12 @@ public class AvailabilityRequest {
     public LocalTime getStartTime() { return startTime; }
     public LocalTime getEndTime() { return endTime; }
     public Boolean getIsAvailable() { return isAvailable; }
+
+    @AssertTrue(message = "Start time must be before end time")
+    public boolean isValidTimeRange() {
+        if (startTime == null || endTime == null) {
+            return true; // null values are reported by @NotNull
+        }
+        return startTime.isBefore(endTime);
+    }
 }
