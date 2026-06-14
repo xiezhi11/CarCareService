@@ -2,11 +2,17 @@ package org.os.carcareservice.service;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.os.carcareservice.dto.PageResponse;
+import org.os.carcareservice.dto.RequestFilter;
 import org.os.carcareservice.dto.RequestRequest;
 import org.os.carcareservice.dto.RequestResponse;
 import org.os.carcareservice.dto.StatusHistoryResponse;
 import org.os.carcareservice.entity.*;
 import org.os.carcareservice.repository.*;
+import org.os.carcareservice.specification.RequestSpecification;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
 
@@ -60,11 +66,10 @@ public class RequestServiceImpl implements RequestService {
     }
 
     @Override
-    public List<RequestResponse> getCustomerRequests(Long customerId) {
-        List<Request> requests = requestRepository.findByCustomerId(customerId);
-        return requests.stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
+    public PageResponse<RequestResponse> getCustomerRequests(Long customerId, RequestFilter filter, Pageable pageable) {
+        Specification<Request> spec = filterSpec(filter)
+                .and(RequestSpecification.belongsToCustomer(customerId));
+        return queryRequests(spec, pageable);
     }
 
     @Override
@@ -102,10 +107,8 @@ public class RequestServiceImpl implements RequestService {
     }
 
     @Override
-    public List<RequestResponse> getAllRequests() {
-        return requestRepository.findAll().stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
+    public PageResponse<RequestResponse> getAllRequests(RequestFilter filter, Pageable pageable) {
+        return queryRequests(filterSpec(filter), pageable);
     }
 
     @Override
@@ -130,11 +133,11 @@ public class RequestServiceImpl implements RequestService {
         statusChangeRepository.save(statusChange);
     }
 
-    public List<RequestResponse> getProviderRequests(String email) {
-        List<Request> requests = requestRepository.findByProviderEmail(email);
-        return requests.stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
+    @Override
+    public PageResponse<RequestResponse> getProviderRequests(String email, RequestFilter filter, Pageable pageable) {
+        Specification<Request> spec = filterSpec(filter)
+                .and(RequestSpecification.handledByProvider(email));
+        return queryRequests(spec, pageable);
     }
 
     public RequestResponse updateStatus(Integer requestId, RequestStatus status) {
@@ -162,6 +165,22 @@ public class RequestServiceImpl implements RequestService {
         }
 
         return responses;
+    }
+
+    private Specification<Request> filterSpec(RequestFilter filter) {
+        RequestFilter f = filter == null ? new RequestFilter() : filter;
+        return Specification.where(RequestSpecification.hasStatus(f.getStatus()))
+                .and(RequestSpecification.hasService(f.getServiceId()))
+                .and(RequestSpecification.createdAfter(f.getCreatedFrom()))
+                .and(RequestSpecification.createdBefore(f.getCreatedTo()));
+    }
+
+    private PageResponse<RequestResponse> queryRequests(Specification<Request> spec, Pageable pageable) {
+        Page<Request> page = requestRepository.findAll(spec, pageable);
+        List<RequestResponse> content = page.getContent().stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+        return PageResponse.of(page, content);
     }
 
     private RequestResponse mapToResponse(Request request) {

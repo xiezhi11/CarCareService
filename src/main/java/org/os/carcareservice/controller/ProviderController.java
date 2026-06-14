@@ -7,6 +7,9 @@ import org.os.carcareservice.entity.User;
 import org.os.carcareservice.service.ProviderService;
 import org.os.carcareservice.service.RequestService;
 import org.os.carcareservice.service.RequestServiceImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -56,9 +59,13 @@ public class ProviderController {
 
     @PreAuthorize("hasRole('PROVIDER')")
     @GetMapping("/requests")
-    public ResponseEntity<List<RequestResponse>> getProviderRequests (Authentication authentication) {
+    public ResponseEntity<PageResponse<RequestResponse>> getProviderRequests (
+            Authentication authentication,
+            @ModelAttribute RequestFilter filter,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
+    ) {
         String email = authentication.getName();
-        List<RequestResponse>  response = requestService.getProviderRequests(email);
+        PageResponse<RequestResponse> response = requestService.getProviderRequests(email, filter, pageable);
         return ResponseEntity.status(HttpStatus.OK).body(response);
     }
 //    @GetMapping("/{token}/requests")

@@ -2,12 +2,17 @@ package org.os.carcareservice.controller;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.os.carcareservice.dto.PageResponse;
+import org.os.carcareservice.dto.RequestFilter;
 import org.os.carcareservice.dto.RequestRequest;
 import org.os.carcareservice.dto.RequestResponse;
 import org.os.carcareservice.dto.StatusHistoryResponse;
 import org.os.carcareservice.entity.RequestStatus;
 import org.os.carcareservice.entity.User;
 import org.os.carcareservice.service.RequestService;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -41,10 +46,14 @@ public class RequestController {
 
     @PreAuthorize("hasRole('CUSTOMER')")
     @GetMapping("/customer")
-    public ResponseEntity<List<RequestResponse>> getCustomerRequest(Authentication authentication) {
+    public ResponseEntity<PageResponse<RequestResponse>> getCustomerRequest(
+            Authentication authentication,
+            @ModelAttribute RequestFilter filter,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
+    ) {
         User currentUser = (User) authentication.getPrincipal();
         Long userId = currentUser.getId();
-        List<RequestResponse> responses = requestService.getCustomerRequests(userId);
+        PageResponse<RequestResponse> responses = requestService.getCustomerRequests(userId, filter, pageable);
         return ResponseEntity.ok(responses);
     }
 
@@ -61,8 +70,11 @@ public class RequestController {
     }
 
     @GetMapping
-    public ResponseEntity<List<RequestResponse>> getAllRequests() {
-        List<RequestResponse> responses = requestService.getAllRequests();
+    public ResponseEntity<PageResponse<RequestResponse>> getAllRequests(
+            @ModelAttribute RequestFilter filter,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
+    ) {
+        PageResponse<RequestResponse> responses = requestService.getAllRequests(filter, pageable);
         return ResponseEntity.ok(responses);
     }
 
