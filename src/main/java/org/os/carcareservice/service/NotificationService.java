@@ -17,6 +17,9 @@ import java.util.stream.Collectors;
 @Service
 public class NotificationService {
 
+    private static final String STATUS_UNREAD = "Unread";
+    private static final String STATUS_READ = "Read";
+
     private final NotificationRepository notificationRepository;
     private final UserRepository userRepository;
 
@@ -31,35 +34,65 @@ public class NotificationService {
             .orElseThrow(() -> new NotFoundException("Notification not found with id: " + notificationId));
         return convertToDTO(notification);
     }
-    
 
-    public List<NotificationDTO> getNotificationsByUserId(Long userId) {
+
+    /**
+     * Retrieve notifications for a user with optional status and type filters,
+     * ordered by creation time descending (newest first).
+     *
+     * @param userId the user id
+     * @param status optional status filter (e.g. "Unread", "Read"); null or blank means no filter
+     * @param type   optional type filter (e.g. "SYSTEM_ALERT"); null or blank means no filter
+     * @return list of matching notifications
+     */
+    public List<NotificationDTO> getFilteredNotificationsByUserId(Long userId, String status, String type) {
         userRepository.findById(userId)
             .orElseThrow(() -> new NotFoundException("User not found with id: " + userId));
-            
-        List<Notification> notifications = notificationRepository.findByUserId(userId);
-        
+
+        String statusParam = (status != null && !status.isBlank()) ? status : null;
+        String typeParam = (type != null && !type.isBlank()) ? type : null;
+
+        List<Notification> notifications = notificationRepository.findByUserIdWithFilters(
+                userId, statusParam, typeParam);
+
         if (notifications.isEmpty()) {
             throw new NotFoundException("No notifications found for user with id: " + userId);
         }
-        
+
         return notifications.stream()
                 .map(this::convertToDTO)
                 .collect(Collectors.toList());
+    }
+
+    public List<NotificationDTO> getNotificationsByUserId(Long userId) {
+        return getFilteredNotificationsByUserId(userId, null, null);
     }
 
     public NotificationDTO markNotificationAsRead(Long userId, Integer notificationId) {
 
         userRepository.findById(userId)
             .orElseThrow(() -> new NotFoundException("User not found with id: " + userId));
-        
+
         Notification notification = notificationRepository.findByNotificationIdAndUserId(notificationId, userId)
                 .orElseThrow(() -> new NotFoundException("Notification not found with id: " + notificationId + " for user id: " + userId));
-        
-        notification.setStatus("Read");
+
+        notification.setStatus(STATUS_READ);
         Notification updatedNotification = notificationRepository.save(notification);
-        
+
         return convertToDTO(updatedNotification);
+    }
+
+    /**
+     * Mark every unread notification for the given user as read in a single bulk update.
+     *
+     * @return the number of notifications that were updated
+     */
+    @Transactional
+    public int markAllAsReadForUser(Long userId) {
+        userRepository.findById(userId)
+            .orElseThrow(() -> new NotFoundException("User not found with id: " + userId));
+
+        return notificationRepository.markAllAsReadByUserId(userId);
     }
 
     @Transactional
@@ -70,31 +103,91 @@ public class NotificationService {
         notificationRepository.deleteById(notificationId);
     }
 
+    // ---------------------------------------------------------------------------
+    // Unified notification creation — every send path delegates to these methods
+    // so that status values, timestamps and persistence are always consistent.
+    // ---------------------------------------------------------------------------
 
+    /**
+     * Create and persist notifications for a list of users using a single,
+     * consistent status ("Unread"), timestamp and batch-save strategy.
+     */
+    @Transactional
+    private List<NotificationDTO> createAndSaveNotifications(String message, String type, List<User> users) {
+        if (users.isEmpty()) {
+            throw new NotFoundException("No users found to send notification.");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        List<Notification> notifications = users.stream()
+                .map(user -> new Notification(user, message, type, STATUS_UNREAD, now))
+                .toList();
+
+        List<Notification> saved = notificationRepository.saveAll(notifications);
+
+        return saved.stream()
+                .map(this::convertToDTO)
+                .toList();
+    }
+
+    /**
+     * Convenience overload that creates a notification for exactly one user.
+     */
+    @Transactional
+    private NotificationDTO createAndSaveNotification(String message, String type, User user) {
+        return createAndSaveNotifications(message, type, List.of(user)).get(0);
+    }
+
+    // ---------------------------------------------------------------------------
+    // Public send methods — all delegate to the unified creation helpers above
+    // ---------------------------------------------------------------------------
 
     @Transactional
     public List<NotificationDTO> broadcastNotification(String message, String type) {
         List<User> users = userRepository.findAll();
+        return createAndSaveNotifications(message, type, users);
+    }
 
-        if (users.isEmpty()) {
-            throw new NotFoundException("No users found to send broadcast notification.");
+    @Transactional
+    public NotificationDTO notifyCustomer(Long customerId, String message, String type) {
+        User customer = userRepository.findById(customerId)
+                .orElseThrow(() -> new NotFoundException("Customer not found with id: " + customerId));
+
+        if (!(customer instanceof Customer)) {
+            throw new NotFoundException("User with id " + customerId + " is not a customer.");
         }
 
-        List<Notification> notifications = users.stream()
-                .map(user -> new Notification(
-                        user,
-                        message,
-                        type,
-                        "Unread",
-                        LocalDateTime.now()
-                ))
-                .toList();
+        return createAndSaveNotification(message, type, customer);
+    }
 
-        List<Notification> savedNotifications = notificationRepository.saveAll(notifications);
+    @Transactional
+    public NotificationDTO notifyProvider(Long providerId, String message, String type) {
+        User provider = userRepository.findById(providerId)
+                .orElseThrow(() -> new NotFoundException("Provider not found with id: " + providerId));
 
-        return savedNotifications.stream()
-                .map(this::convertToDTO)
-                .toList();
+        if (!(provider instanceof Provider)) {
+            throw new NotFoundException("User with id " + providerId + " is not a provider.");
+        }
+
+        return createAndSaveNotification(message, type, provider);
+    }
+
+    @Transactional
+    public void notifyAllCustomers(String message, String type) {
+        List<User> customers = userRepository.findByRole(Role.CUSTOMER);
+        createAndSaveNotifications(message, type, customers);
+    }
+
+    @Transactional
+    public void notifyAllProviders(String message, String type) {
+        List<User> providers = userRepository.findByRole(Role.PROVIDER);
+        createAndSaveNotifications(message, type, providers);
+    }
+
+    @Transactional
+    public void notifyAllAdmins(String message, String type) {
+        List<User> admins = userRepository.findByRole(Role.ADMIN);
+        createAndSaveNotifications(message, type, admins);
     }
 
     private NotificationDTO convertToDTO(Notification notification) {
@@ -108,76 +201,6 @@ public class NotificationService {
             dto.setUserId(notification.getUser().getId());
         }
         return dto;
-    }
-
-
-    @Transactional
-    public NotificationDTO notifyCustomer(Long customerId, String message, String type) {
-        User customer = userRepository.findById(customerId)
-                .orElseThrow(() -> new NotFoundException("Customer not found with id: " + customerId));
-
-        if (!(customer instanceof Customer)) {
-            throw new NotFoundException("User with id " + customerId + " is not a customer.");
-        }
-
-        Notification notification = new Notification(
-                customer,
-                message,
-                type,
-                "Unread",
-                LocalDateTime.now()
-        );
-
-        Notification saved = notificationRepository.save(notification);
-        return convertToDTO(saved);
-    }
-
-
-    @Transactional
-    public NotificationDTO notifyProvider(Long providerId, String message, String type) {
-        User provider = userRepository.findById(providerId)
-                .orElseThrow(() -> new NotFoundException("Provider not found with id: " + providerId));
-
-        if (!(provider instanceof Provider)) {
-            throw new NotFoundException("User with id " + providerId + " is not a provider.");
-        }
-
-        Notification notification = new Notification(
-                provider,
-                message,
-                type,
-                "Unread",
-                LocalDateTime.now()
-        );
-
-        Notification saved = notificationRepository.save(notification);
-        return convertToDTO(saved);
-    }
-
-    public void notifyAllCustomers(NotificationDTO dto) {
-        List<User> customers = userRepository.findByRole(Role.CUSTOMER);
-        selectUserType(dto, customers);
-    }
-
-    public void notifyAllProviders(NotificationDTO dto) {
-        List<User> providers = userRepository.findByRole(Role.PROVIDER);
-        selectUserType(dto, providers);
-    }
-    public void notifyAllAdmins(NotificationDTO dto) {
-        List<User> admins = userRepository.findByRole(Role.ADMIN);
-        selectUserType(dto, admins);
-    }
-
-    private void selectUserType(NotificationDTO dto, List<User> users) {
-        for (User user : users) {
-            Notification notification = new Notification();
-            notification.setMessage(dto.getMessage());
-            notification.setType(dto.getType());
-            notification.setStatus("UNREAD");
-            notification.setCreatedAt(LocalDateTime.now());
-            notification.setUser(user);
-            notificationRepository.save(notification);
-        }
     }
 
 }

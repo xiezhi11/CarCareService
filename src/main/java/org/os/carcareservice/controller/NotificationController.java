@@ -12,6 +12,7 @@ import org.springframework.security.core.Authentication;
 
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/notifications")
@@ -31,12 +32,22 @@ public class NotificationController {
         return ResponseEntity.ok(notification);
     }
 
-    //Done
+    /**
+     * Get notifications for the current logged-in user.
+     * Supports optional filtering by status and type; results are always
+     * ordered by creation time descending (newest first).
+     *
+     * @param status optional — e.g. "Unread" or "Read"
+     * @param type   optional — e.g. "SYSTEM_ALERT", "REQUEST_UPDATE"
+     */
     @GetMapping("/user")
-    public ResponseEntity<List<NotificationDTO>> getNotificationsByUserId(Authentication authentication) {
+    public ResponseEntity<List<NotificationDTO>> getNotificationsByUserId(
+            Authentication authentication,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String type) {
         User currentUser = (User) authentication.getPrincipal();
         Long userId = currentUser.getId();
-        List<NotificationDTO> notifications = notificationService.getNotificationsByUserId(userId);
+        List<NotificationDTO> notifications = notificationService.getFilteredNotificationsByUserId(userId, status, type);
         return ResponseEntity.ok(notifications);
     }
 
@@ -49,6 +60,21 @@ public class NotificationController {
         Long userId = currentUser.getId();
         NotificationDTO updatedNotification = notificationService.markNotificationAsRead(userId, notificationId);
         return ResponseEntity.ok(updatedNotification);
+    }
+
+    /**
+     * Mark every unread notification for the current logged-in user as read
+     * in a single bulk operation.
+     */
+    @PutMapping("/user/mark-all-as-read")
+    public ResponseEntity<Map<String, Object>> markAllNotificationsAsRead(Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        Long userId = currentUser.getId();
+        int updatedCount = notificationService.markAllAsReadForUser(userId);
+        return ResponseEntity.ok(Map.of(
+                "message", "All notifications marked as read",
+                "updatedCount", updatedCount
+        ));
     }
 
     //Done
@@ -128,8 +154,8 @@ public class NotificationController {
  */
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/customers")
-    public ResponseEntity<String> notifyCustomers(@RequestBody NotificationDTO dto) {
-        notificationService.notifyAllCustomers(dto);
+    public ResponseEntity<String> notifyCustomers(@RequestBody BroadcastRequestDTO request) {
+        notificationService.notifyAllCustomers(request.getMessage(), request.getType());
         return ResponseEntity.ok("Notification sent to all customers");
     }
 
@@ -143,8 +169,8 @@ public class NotificationController {
  */
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/providers")
-    public ResponseEntity<String> notifyProviders(@RequestBody NotificationDTO dto) {
-        notificationService.notifyAllProviders(dto);
+    public ResponseEntity<String> notifyProviders(@RequestBody BroadcastRequestDTO request) {
+        notificationService.notifyAllProviders(request.getMessage(), request.getType());
         return ResponseEntity.ok("Notification sent to all providers");
     }
 
@@ -158,8 +184,8 @@ public class NotificationController {
  */
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admins")
-    public ResponseEntity<String> notifyAdmins(@RequestBody NotificationDTO dto) {
-        notificationService.notifyAllAdmins(dto);
+    public ResponseEntity<String> notifyAdmins(@RequestBody BroadcastRequestDTO request) {
+        notificationService.notifyAllAdmins(request.getMessage(), request.getType());
         return ResponseEntity.ok("Notification sent to all Admins");
     }
 
