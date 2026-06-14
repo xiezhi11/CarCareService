@@ -33,10 +33,13 @@ public class NotificationController {
 
     //Done
     @GetMapping("/user")
-    public ResponseEntity<List<NotificationDTO>> getNotificationsByUserId(Authentication authentication) {
+    public ResponseEntity<List<NotificationDTO>> getNotificationsByUserId(
+            Authentication authentication,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String type) {
         User currentUser = (User) authentication.getPrincipal();
         Long userId = currentUser.getId();
-        List<NotificationDTO> notifications = notificationService.getNotificationsByUserId(userId);
+        List<NotificationDTO> notifications = notificationService.getNotificationsByUserId(userId, status, type);
         return ResponseEntity.ok(notifications);
     }
 
@@ -49,6 +52,14 @@ public class NotificationController {
         Long userId = currentUser.getId();
         NotificationDTO updatedNotification = notificationService.markNotificationAsRead(userId, notificationId);
         return ResponseEntity.ok(updatedNotification);
+    }
+
+    @PutMapping("/user/mark-all-as-read")
+    public ResponseEntity<Integer> markAllNotificationsAsRead(Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        Long userId = currentUser.getId();
+        int updatedCount = notificationService.markAllNotificationsAsRead(userId);
+        return ResponseEntity.ok(updatedCount);
     }
 
     //Done
